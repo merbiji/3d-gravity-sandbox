@@ -1617,32 +1617,58 @@ function stepNumericInput(inputEl, dir, customCallback = null) {
   }
 }
 
+
 function attachStepperBehavior(upBtn, downBtn, inputEl, customCallback = null) {
-  let repeatTimer = null;
-  let repeatInterval = null;
 
-  const stopRepeat = () => {
-    clearTimeout(repeatTimer);
-    clearInterval(repeatInterval);
-  };
+    let repeatTimer = null;
+    let repeatInterval = null;
 
-  const bindBtn = (btn, dir) => {
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      stepNumericInput(inputEl, dir, customCallback);
-      repeatTimer = setTimeout(() => {
-        repeatInterval = setInterval(() => stepNumericInput(inputEl, dir, customCallback), 65);
-      }, 360);
-    });
-    btn.addEventListener('pointerup', stopRepeat);
-    btn.addEventListener('pointerleave', stopRepeat);
-    btn.addEventListener('pointercancel', stopRepeat);
-  };
+    const stopRepeat = () => {
+        clearTimeout(repeatTimer);
+        clearInterval(repeatInterval);
+        repeatTimer = null;
+        repeatInterval = null;
+    };
 
-  bindBtn(upBtn, 1);
-  bindBtn(downBtn, -1);
+    const bindBtn = (btn, dir) => {
+
+        btn.addEventListener('pointerdown', (e) => {
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            stopRepeat();
+
+            stepNumericInput(inputEl, dir, customCallback);
+
+            repeatTimer = setTimeout(() => {
+                repeatInterval = setInterval(
+                    () => stepNumericInput(inputEl, dir, customCallback),
+                    150
+                );
+            }, 450);
+
+            // Ensure releasing anywhere stops repetition.
+            const release = () => {
+                stopRepeat();
+                window.removeEventListener('pointerup', release);
+                window.removeEventListener('pointercancel', release);
+            };
+
+            window.addEventListener('pointerup', release);
+            window.addEventListener('pointercancel', release);
+
+        });
+
+        btn.addEventListener('pointerleave', stopRepeat);
+        btn.addEventListener('pointercancel', stopRepeat);
+    };
+
+    bindBtn(upBtn, 1);
+    bindBtn(downBtn, -1);
+
 }
+
 
 // Bind static steppers (like Max step h)
 document.querySelectorAll('.stepper-btns button[data-step-target]').forEach(btn => {
