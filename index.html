@@ -428,7 +428,11 @@
       <div class="toast" id="toast"></div>
     </div>
     <div class="dim">
-      <strong>Controls:</strong> Click body to select &bull; Left-drag body to move in 3D (hold <kbd>Shift</kbd> for vertical Z height) &bull; Left-drag empty space to orbit (click empty space or <kbd>Esc</kbd> to unselect) &bull; Right-drag to pan &bull; Zoom slider or scroll wheel.
+      <strong>Controls:</strong>WASD: Camera movement · Q/E: Vertical movement ·
+                      +/-: Zoom · Shift: Faster movement ·
+                      N: Add body · X: Delete selected ·
+                      Mouse drag: Orbit · Right-drag: Pan ·
+                      Scroll: Zoom · Esc: Unselect
     </div>
   </div>
 
@@ -447,10 +451,10 @@
         <button id="fit">Fit View</button>
       </div>
       <div class="row">
-        <label style="display:flex; align-items:center; gap:6px; flex:1;">
-          <span>Speed</span>
-          <input type="range" id="warp" min="1" max="7.2" step="0.05" style="flex:1;">
-        </label>
+        <span>Speed</span>
+        <button id="slowDownBtn">−</button>
+        <input type="range" id="warp" min="0" max="7.2" step="0.05" style="flex:1;">
+        <button id="speedUpBtn">+</button>
         <span id="warpTxt" class="dim" style="min-width:110px; text-align:right;"></span>
       </div>
       <div class="row">
@@ -533,6 +537,7 @@
               <th></th>
               <th>Name</th>
               <th>Mass (kg)</th>
+              <th>Radius (km)</th>
               <th>x (km)</th>
               <th>y (km)</th>
               <th>z (km)</th>
@@ -661,6 +666,10 @@ function radiusFromMass(m) {
   return Math.cbrt((3 * m) / (4 * Math.PI * DENSITY));
 }
 
+function massFromRadius(r) {
+  return (4 / 3) * Math.PI * Math.pow(r, 3) * DENSITY;
+}
+
 function makeBody(name, m, x, y, z, vx, vy, vz, surfaceType = null) {
   const color = PALETTE[colorIdx++ % PALETTE.length];
   const body = {
@@ -668,6 +677,7 @@ function makeBody(name, m, x, y, z, vx, vy, vz, surfaceType = null) {
     name,
     m,
     x, y, z,
+    visualScale: 1,
     vx, vy, vz,
     r: radiusFromMass(m),
     color,
@@ -773,7 +783,7 @@ function bounceCollisions3D() {
       const a = bodies[i], b = bodies[j];
       const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
       const dist = Math.hypot(dx, dy, dz);
-      const rr = (a.r + b.r) * sizeMul;
+      const rr = a.r + b.r;
       if (dist >= rr || dist === 0) continue;
 
       const nx = dx / dist, ny = dy / dist, nz = dz / dist;
@@ -828,7 +838,7 @@ function mergeCollisions3D() {
         const a = bodies[i], b = bodies[j];
         if (a.grabbed || b.grabbed) continue;
         const dist = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-        if (dist < (a.r + b.r) * sizeMul) {
+        if (dist < a.r + b.r) {
           const big = a.m >= b.m ? a : b;
           const small = big === a ? b : a;
           const M = a.m + b.m;
@@ -937,6 +947,70 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.minDistance = 0.5;
 controls.maxDistance = 15000;
+
+
+// ============================================================
+// KEYBOARD CONTROLS
+// ============================================================
+
+const keysDown = new Set();
+
+const editableSelector = [
+    'input',
+    'textarea',
+    'select',
+    '[contenteditable="true"]'
+].join(',');
+
+window.addEventListener('keydown', (e) => {
+    // Don't intercept keyboard input while editing UI fields.
+    if (e.target.closest?.(editableSelector)) return;
+
+    const key = e.key.toLowerCase();
+
+    // Continuous movement keys
+    if (['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) {
+        keysDown.add(key);
+        e.preventDefault();
+        return;
+    }
+
+    // One-shot actions: don't repeat while held.
+    if (e.repeat) return;
+
+    if (key === '+' || key === '=') {
+        setCameraDistance(
+            camera.position.distanceTo(controls.target) * 0.9
+        );
+        e.preventDefault();
+    }
+
+    if (key === '-' || key === '_') {
+        setCameraDistance(
+            camera.position.distanceTo(controls.target) * 1.1
+        );
+        e.preventDefault();
+    }
+
+    if (key === 'n') {
+        document.getElementById('add').click();
+        e.preventDefault();
+    }
+
+    if (key === 'x') {
+        document.getElementById('deleteSelectedBtn').click();
+        e.preventDefault();
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    keysDown.delete(e.key.toLowerCase());
+});
+
+window.addEventListener('blur', () => {
+    keysDown.clear();
+});
+
 
 const ambientLight = new THREE.AmbientLight(0x4c5d7a, 1.35);
 scene.add(ambientLight);
@@ -1290,9 +1364,40 @@ function selectBody(bodyId, focusCamera = false) {
 
   if (sel) {
     assetTargetSel.value = sel.id;
+    sizeEl.value = Math.log10(sel.visualScale);
+    setSize();  
+
     if (focusCamera) {
       const pos = physToScene(sel.x, sel.y, sel.z);
+
+      // Preserve the current viewing direction.
+      let direction = new THREE.Vector3()
+        .subVectors(camera.position, controls.target);
+
+      if (direction.lengthSq() < 1e-8) {
+        direction.set(0, 0.5, 1);
+      }
+      direction.normalize();
+
+      // Match the body's displayed radius.
+      const visualRadius = Math.max(
+        1.2,
+        sel.r * sel.visualScale * sceneScale
+      );
+
+      // Make the body occupy approximately half the viewport height.
+      const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+      const desiredDistance = visualRadius / Math.tan(halfFov) * 2;
+
+      const distance = THREE.MathUtils.clamp(
+        desiredDistance,
+        controls.minDistance,
+        controls.maxDistance
+      );
+
       controls.target.copy(pos);
+      camera.position.copy(pos).addScaledVector(direction, distance);
+      controls.update();
     }
   }
 
@@ -1456,6 +1561,8 @@ function updateDropGuide(scenePos) {
 const presetSel = document.getElementById('preset');
 const warpEl = document.getElementById('warp');
 const warpTxt = document.getElementById('warpTxt');
+const slowDownBtn = document.getElementById('slowDownBtn');
+const speedUpBtn = document.getElementById('speedUpBtn');
 const zoomEl = document.getElementById('zoom');
 const zoomTxt = document.getElementById('zoomTxt');
 const zoomInBtn = document.getElementById('zoomInBtn');
@@ -1479,10 +1586,10 @@ let isSyncingZoomSlider = false;
 const PRESETS = {
   sat3d: {
     label: 'Earth + Inclined 3D Satellite',
-    warp: 3.5, hmax: 10, view: 4.5e7, size: 0.35,
+    warp: 3.5, hmax: 10, view: 4.5e7, size: 0.1,
     bodies: [
       ['Earth', 5.972e24, 0, 0, 0, 0, 0, 0, 'earth'],
-      ['Satellite', 1200, 6871, 0, 0, 0, 6.2, 6.8, 'satellite']
+      ['Satellite', 1200, 40871, 0, 0, 0, 6.2, 6.8, 'satellite']
     ]
   },
   moon3d: {
@@ -1503,12 +1610,12 @@ const PRESETS = {
     ]
   },
   eight3d: {
-    label: '3D Choreographed Three-Body',
-    warp: 6.0, hmax: 600, view: 2.6e11, size: 1.55,
+    label: 'Choreographed Figure-Eight (3-Body)',
+    warp: 6.0, hmax: 300, view: 2.6e11, size: 1.55,
     bodies: [
-      ['Star Alpha', 1.989e30,  145112700, -36365900,  22000000,  13.8873,  12.8793,  3.2, 'sun'],
-      ['Star Beta',  1.989e30, -145112700,  36365900, -22000000,  13.8873,  12.8793, -3.2, 'earth'],
-      ['Star Gamma', 1.989e30,          0,         0,         0, -27.7746, -25.7586,  0.0, 'mars']
+      ['Star Alpha', 1.989e30,  145112700, -36365900, 0,  13.8873,  12.8793, 0, 'sun'],
+      ['Star Beta',  1.989e30, -145112700,  36365900, 0,  13.8873,  12.8793, 0, 'earth'],
+      ['Star Gamma', 1.989e30,          0,         0, 0, -27.7746, -25.7586, 0, 'mars']
     ]
   },
   binary3d: {
@@ -1518,6 +1625,13 @@ const PRESETS = {
       ['Star A', 1.5e30, -4.5e7, 0, 0, 0, -23.5, 0, 'sun'],
       ['Star B', 1.5e30,  4.5e7, 0, 0, 0,  23.5, 0, 'mars'],
       ['Tatooine', 6.0e24, 0, 2.3e8, 3.5e7, -41.5, 0, 4.5, 'gas']
+    ]
+  },
+  empty3d: {
+    label: 'Empty 3D Space',
+    warp: 6.0, hmax: 500, view: 3.2e11, size: 1.45,
+    bodies: [
+      
     ]
   }
 };
@@ -1695,13 +1809,15 @@ document.querySelectorAll('.stepper-btns button[data-step-target]').forEach(btn 
 //  SELECTED OBJECT INSPECTOR PANEL
 // ============================================================
 const FIELDS = [
-  ['m',  1,   'Mass', 'kg',   true],
+  ['m',  1,   'Mass', 'kg',    true],
+  ['r', 1e3, 'Radius', 'km',   true],
   ['x',  1e3, 'x',    'km',   false],
   ['y',  1e3, 'y',    'km',   false],
   ['z',  1e3, 'z',    'km',   false],
   ['vx', 1e3, 'vx',   'km/s', false],
   ['vy', 1e3, 'vy',   'km/s', false],
-  ['vz', 1e3, 'vz',   'km/s', false]
+  ['vz', 1e3, 'vz',   'km/s', false],
+  
 ];
 
 const inspectorGrid = document.getElementById('inspectorGrid');
@@ -1765,6 +1881,7 @@ function rebuildInspector() {
       }
       currentSel[key] = v * unit;
       if (key === 'm') currentSel.r = radiusFromMass(currentSel.m);
+      if (key === 'r') currentSel.m = massFromRadius(currentSel.r);
       if (key === 'x' || key === 'y' || key === 'z') currentSel.trail = [];
       baseline = null;
       refreshInputs();
@@ -1850,9 +1967,10 @@ function loadPreset(key) {
   warpEl.value = p.warp;
   setWarp();
   hmaxEl.value = p.hmax;
+  const defaultScale = Math.pow(10, p.size || 0);
+  bodies.forEach(b => { b.visualScale = defaultScale; });
   sizeEl.value = p.size || 0;
-  setSize();
-
+  
   controls.target.set(0, 0, 0);
   camera.position.set(0, 145, 215);
   baseZoomDistance = camera.position.distanceTo(controls.target);
@@ -1866,12 +1984,38 @@ function loadPreset(key) {
 
 function setWarp() {
   warp = Math.pow(10, parseFloat(warpEl.value));
-  warpTxt.textContent = Math.round(warp).toLocaleString() + 'x real time';
+
+  warpTxt.textContent =
+    (warp < 10 ? warp.toFixed(1) : Math.round(warp).toLocaleString())
+    + 'x real time';
 }
 
+function changeWarp(direction) {
+  const next = Math.max(0, Math.min(7.2,
+    parseFloat(warpEl.value) + direction * 0.25
+  ));
+
+  warpEl.value = next;
+  setWarp();
+}
+
+slowDownBtn.addEventListener('click', () => changeWarp(-1));
+speedUpBtn.addEventListener('click', () => changeWarp(1));
+
 function setSize() {
-  sizeMul = Math.pow(10, parseFloat(sizeEl.value));
-  sizeTxt.textContent = '×' + (sizeMul < 10 ? sizeMul.toFixed(1) : Math.round(sizeMul));
+  const sel = getSelectedBody();
+
+  if (!sel) {
+    sizeTxt.textContent = 'Select a body';
+    return;
+  }
+
+  sel.visualScale = Math.pow(10, parseFloat(sizeEl.value));
+
+  sizeTxt.textContent =
+    '×' + (sel.visualScale < 10
+      ? sel.visualScale.toFixed(1)
+      : Math.round(sel.visualScale));
 }
 
 function fmt(v) {
@@ -1948,18 +2092,17 @@ function rebuildTable() {
 
       const applyTableCell = () => {
         const v = parseFloat(inp.value);
-        if (!isFinite(v) || (key === 'm' && v <= 0)) {
+        if (!isFinite(v) || ((key === 'm' || key === 'r') && v <= 0)) {
           inp.value = fmt(b[key] / unit);
           return;
         }
         b[key] = v * unit;
         if (key === 'm') b.r = radiusFromMass(b.m);
+        if (key === 'r') b.m = massFromRadius(b.r);
         if (key === 'x' || key === 'y' || key === 'z') b.trail = [];
         baseline = null;
-        if (selectedBodyId === b.id && inspectorInputs[key]) {
-          inspectorInputs[key].value = inp.value;
-        }
-      };
+        refreshInputs();
+      };  
 
       inp.addEventListener('change', applyTableCell);
 
@@ -2255,10 +2398,31 @@ sizeEl.addEventListener('input', setSize);
 collideEl.addEventListener('change', () => { collisionMode = collideEl.value; });
 document.getElementById('showGrid').addEventListener('change', (e) => { gridHelper.visible = e.target.checked; });
 document.getElementById('showAxes').addEventListener('change', (e) => { axesHelper.visible = e.target.checked; });
-playBtn.addEventListener('click', () => {
+function togglePlayback() {
   running = !running;
+
+  if (running) {
+    warpEl.value = 0;
+    setWarp();
+  }
+
   playBtn.textContent = running ? 'Pause' : 'Play';
   lastTime = performance.now();
+}
+
+playBtn.addEventListener('click', togglePlayback);
+
+window.addEventListener('keydown', (e) => {
+  const tag = e.target.tagName;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!e.repeat) togglePlayback();
+  }
+
+  if (e.key === ']') changeWarp(1);
+  if (e.key === '[') changeWarp(-1);
 });
 
 let lastTime = performance.now();
@@ -2299,8 +2463,11 @@ function animate(now) {
     if (!b.meshGroup) continue;
     physToScene(b.x, b.y, b.z, b.meshGroup.position);
 
-    const visualRadius = Math.max(1.2, b.r * sizeMul * sceneScale);
-    b.meshGroup.scale.setScalar(visualRadius);
+    const visualRadius = Math.max(1.2,b.r * b.visualScale * sceneScale
+    
+    );
+
+b.meshGroup.scale.setScalar(visualRadius);
 
     const model = b.meshGroup.getObjectByName('planetModel');
     if (model && running) {
@@ -2338,6 +2505,46 @@ function animate(now) {
   }
   frameNo++;
 
+if (keysDown.size > 0) {
+    const forward = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const worldUp = new THREE.Vector3(0, 1, 0);
+
+    // Camera's forward direction, projected onto the XZ plane.
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+
+    // Camera-relative right direction.
+    right.crossVectors(forward, worldUp).normalize();
+
+    const distance = camera.position.distanceTo(controls.target);
+
+    // Movement scales with viewing distance.
+    let speed = Math.max(distance * 0.6, 1);
+
+    if (keysDown.has('shift')) {
+        speed *= 3;
+    }
+
+    const movement = new THREE.Vector3();
+
+    if (keysDown.has('w')) movement.add(forward);
+    if (keysDown.has('s')) movement.sub(forward);
+    if (keysDown.has('d')) movement.add(right);
+    if (keysDown.has('a')) movement.sub(right);
+    if (keysDown.has('e')) movement.add(worldUp);
+    if (keysDown.has('q')) movement.sub(worldUp);
+
+    if (movement.lengthSq() > 0) {
+        movement.normalize().multiplyScalar(speed * dt);
+
+        // Move both the camera and its orbit target.
+        camera.position.add(movement);
+        controls.target.add(movement);
+    }
+}
+  
   controls.update();
   syncZoomSliderFromCamera();
   renderer.render(scene, camera);
