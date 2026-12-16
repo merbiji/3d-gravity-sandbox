@@ -74,16 +74,26 @@ npm run dev
 
 ```text
 3d-gravity-sandbox/
-├── index.html          # Main application entry point (3D viewport, UI & simulation loop)
-├── package.json        # Project dependencies (Three.js, Vite) and scripts
-├── public/             # Static assets served at the root
-└── src/                # Modular architecture roadmap
-    ├── physics/        # RK4 solver, gravitational derivatives & collision mechanics
-    ├── render/         # Three.js scene, procedural planet textures & GLTF loader
-    └── ui/             # Selected object inspector, state table & HUD telemetry
+├── index.html                 # Semantic page markup; no inline app code
+├── package.json               # Vite + Three.js project configuration (v1.1.0)
+└── src/
+  ├── main.js                # Application bootstrap and animation loop
+  ├── styles/main.css        # Theme, layout, controls, tables, and steppers
+  ├── physics/
+  │   ├── constants.js       # Physical constants and orbital presets
+  │   ├── integrator.js       # Float64Array state, gravity, RK4, diagnostics
+  │   └── collisions.js       # 3D merge and restitution-based bounce logic
+  ├── render/
+  │   ├── scene.js            # Three.js renderer, camera, lights, and guides
+  │   ├── bodies.js           # Body visuals, surfaces, trails, and asset loading
+  │   └── interaction.js      # Picking, dragging, and keyboard camera movement
+  └── ui/
+    ├── inspector.js        # Selected-body inspector and steppers
+    ├── table.js            # Editable body list and input synchronization
+    └── controls.js         # Presets, speed, zoom, and asset controls
 ```
 
-> **Note:** The application is served directly from `index.html` at the site root for clean, reliable deployment on static hosts (Vercel, Netlify, GitHub Pages). The `src/physics/`, `src/render/`, and `src/ui/` directories are scaffolded for incremental modularization of the simulation engine and UI components.
+The root `index.html` contains only the page structure and links to the stylesheet and ES module entry point. The modules use explicit callbacks to keep physics, rendering, and UI responsibilities navigable without changing the existing Vite dev/build workflow.
 
 ---
 
