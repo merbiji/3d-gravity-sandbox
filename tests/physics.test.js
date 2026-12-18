@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { advance, diagnostics3D } from '../src/physics/integrator.js';
 import { mergeCollisions } from '../src/physics/collisions.js';
-import { G, PRESETS } from '../src/physics/constants.js';
+import { G, PRESETS, ROTATION_PERIOD_DAYS } from '../src/physics/constants.js';
+import { createBodyData } from '../src/render/bodies.js';
 
 describe('extracted physics modules', () => {
   it('integrates free motion in SI units', () => {
@@ -34,5 +35,21 @@ describe('extracted physics modules', () => {
     const circularSpeed = Math.sqrt(G * earth[1] / orbitalRadius);
     const satelliteSpeed = Math.hypot(satellite[5], satellite[6], satellite[7]) * 1e3;
     expect(satelliteSpeed).toBeCloseTo(circularSpeed, 1);
+  });
+
+  it('uses the black-hole model for Sagittarius A*', () => {
+    expect(PRESETS.SgtA.bodies[0][8]).toBe('blackhole');
+  });
+
+  it('uses each planet’s sidereal period and retrograde direction for spin', () => {
+    const earth = createBodyData('Earth', 1, 0, 0, 0, 0, 0, 0, 0);
+    const jupiter = createBodyData('Jupiter', 1, 0, 0, 0, 0, 0, 0, 0);
+    const venus = createBodyData('Venus', 1, 0, 0, 0, 0, 0, 0, 0);
+
+    expect(earth.spinRate).toBeCloseTo((2 * Math.PI) / (ROTATION_PERIOD_DAYS.Earth * 86400));
+    expect(jupiter.spinRate).toBeCloseTo((2 * Math.PI) / (ROTATION_PERIOD_DAYS.Jupiter * 86400));
+    expect(venus.spinRate).toBeCloseTo((2 * Math.PI) / (ROTATION_PERIOD_DAYS.Venus * 86400));
+    expect(venus.spinRate).toBeLessThan(0);
+    expect(earth.axialTilt).toBe(23.44);
   });
 });

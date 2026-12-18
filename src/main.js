@@ -107,6 +107,7 @@ app.loadPreset = key => {
     const body = createBodyData(name, mass, x * 1e3, y * 1e3, z * 1e3, vx * 1e3, vy * 1e3, vz * 1e3, app.colorIndex++, surface);
     visuals.attach(body); return body;
   });
+  visuals.setDebrisField(key, app.bodies);
   app.bodyCount = app.bodies.length; app.simTime = 0; app.invalidateBaseline();
   controls.setWarpValue(preset.warp); document.getElementById('hmax').value = preset.hmax;
   app.bodies.forEach(body => { body.renderScale = app.renderScale; });
@@ -180,6 +181,7 @@ let frame = 0;
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min((now - app.lastTime) / 1000, .05); app.lastTime = now;
+  let elapsedTime = 0;
   if (app.running && app.bodies.length) {
     const elapsed = advance(app.bodies, dt * controls.warp, controls.hmax, () => resolveCollisions(
       app.bodies, app.collisionMode, radiusFromMass, (larger, smaller) => {
@@ -189,6 +191,7 @@ function animate(now) {
         app.logMsg(`${smaller.name} merged into ${larger.name}`); app.invalidateBaseline(); app.tableDirty = true;
       }
     ));
+    elapsedTime = elapsed;
     app.simTime += elapsed;
   }
   if (app.tableDirty) { table.render(); inspector.render(); app.tableDirty = false; }
@@ -212,7 +215,7 @@ function animate(now) {
       const delta = center.clone().sub(sceneContext.controls.target); sceneContext.controls.target.copy(center); sceneContext.camera.position.add(delta);
     }
   }
-  visuals.update(app.bodies, app.running ? dt : 0, app.sceneScale);
+  visuals.update(app.bodies, app.running ? dt : 0, app.sceneScale, elapsedTime);
   if (frame % 6 === 0) app.refreshInputs();
   if (frame % 8 === 0) {
     updateStats(); updateScaleBar(); document.getElementById('hud-time').textContent = `t = ${formatTime(app.simTime)}`;

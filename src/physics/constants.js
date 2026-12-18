@@ -5,6 +5,36 @@ export const MAX_STEPS = 3000;
 export const TRAIL_MAX = 2200;
 export const RESTITUTION = 0.9;
 
+// Sidereal rotation periods in Earth days; negative values rotate retrograde.
+export const ROTATION_PERIOD_DAYS = {
+  Sun: 25.05,
+  Mercury: 58.646,
+  Venus: -243.025,
+  Earth: 0.99726968,
+  Moon: 27.321661,
+  Mars: 1.025957,
+  Jupiter: 0.41354,
+  Saturn: 0.44401,
+  Uranus: -0.71833,
+  Neptune: 0.67125,
+  default: 1
+};
+
+// Approximate axial tilt in degrees relative to the orbital plane.
+export const AXIAL_TILT_DEGREES = {
+  Sun: 7.25,
+  Mercury: 0.034,
+  Venus: 177.36,
+  Earth: 23.44,
+  Moon: 6.68,
+  Mars: 25.19,
+  Jupiter: 3.13,
+  Saturn: 26.73,
+  Uranus: 97.77,
+  Neptune: 28.32,
+  default: 0
+};
+
 // Positions are entered in km and velocities in km/s, then converted to SI.
 export const PRESETS = {
   sat3d: {
@@ -62,7 +92,7 @@ export const PRESETS = {
   SgtA: {
     label: 'Sagittarius A* + Orbiting Stars', warp: 0, hmax: 500, view: 3.2e11, size: 1.45,
     bodies: [
-      ['Sgr A*',  8.54e36, 0,         0, 0,    0,       0,       0,     'moon'],
+      ['Sgr A*',  8.54e36, 0,         0, 0,    0,       0,       0,     'blackhole'],
       ['Star S2', 2.80e31, 1.80e10,   0, 0,    0,  4920.0,  2730.0,    'sun'],
       ['Star S1', 1.50e31, -2.50e10,  0, 0,    0, -3420.0, -3300.0,    'mars']  
     ]

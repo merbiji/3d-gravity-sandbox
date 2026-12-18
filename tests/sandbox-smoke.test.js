@@ -27,6 +27,10 @@ describe('3D gravity sandbox entry', () => {
     expect(collisions).toContain('export function mergeCollisions(');
     expect(scene).toContain("from 'three'");
     expect(bodies).toContain('createBodyRenderer');
+    expect(bodies).toContain('setDebrisField');
+    expect(bodies).toContain("import { DENSITY, G, PALETTE, TRAIL_MAX } from '../physics/constants.js'");
+    expect(bodies).toContain('minAU: 2000');
+    expect(bodies).not.toContain('photonRing');
     expect(interaction).toContain('createInteraction');
     expect(inspector).toContain('createInspector');
     expect(table).toContain('createBodyTable');
