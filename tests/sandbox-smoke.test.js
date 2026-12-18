@@ -8,6 +8,7 @@ describe('3D gravity sandbox entry', () => {
     expect(html).toContain('id="gl-canvas"');
     expect(html).toContain('id="play"');
     expect(html).toContain('id="preset"');
+    expect(html).toContain('id="showTrajectories"');
     expect(html).toContain('src="/src/main.js"');
     expect(html).toContain('href="/src/styles/main.css"');
     expect(html).not.toContain('<style>');

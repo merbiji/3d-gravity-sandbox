@@ -14,7 +14,7 @@ const sceneContext = createScene(document.getElementById('gl-canvas'), wrap);
 const app = {
   bodies: [], selectedId: null, simTime: 0, sceneScale: 1e-6,
   running: true, collisionMode: 'merge', baseline: null, tableDirty: true,
-  bodyCount: 0, colorIndex: 0, lastTime: performance.now(),
+  focusedBodyId: null, renderScale: 1, bodyCount: 0, colorIndex: 0, lastTime: performance.now(),
   logLines: [], toastTimer: null
 };
 
@@ -40,11 +40,8 @@ app.updateSelectionHint = () => {
 };
 app.selectBody = id => {
   app.selectedId = id;
+  if (!id) app.focusedBodyId = null;
   const selected = app.getSelectedBody();
-  for (const body of app.bodies) {
-    const reticle = body.meshGroup?.getObjectByName('selectionReticle');
-    if (reticle) reticle.visible = body.id === id;
-  }
   if (selected) controls?.setSelectedScale(selected);
   inspector?.render(); app.tableDirty = true; app.updateSelectionHint();
 };
@@ -52,6 +49,7 @@ app.getTargetBody = () => app.bodies.find(body => body.id === document.getElemen
 app.removeBody = body => {
   visuals.remove(body);
   app.bodies = app.bodies.filter(item => item !== body);
+  if (app.focusedBodyId === body.id) app.focusedBodyId = null;
   if (app.selectedId === body.id) app.selectBody(app.bodies[0]?.id ?? null);
   app.tableDirty = true; app.invalidateBaseline();
 };
@@ -61,12 +59,25 @@ app.onEdit = (body, key, value) => {
     body[key] = value;
     if (key === 'm') body.r = radiusFromMass(body.m);
     if (key === 'r') body.m = massFromRadius(body.r);
+    if (key === 'm' || key === 'r') {
+      body.baseRadius = body.r;
+      body.visualScale = 1;
+    }
     if (['x', 'y', 'z'].includes(key)) body.trail = [];
   }
-  app.invalidateBaseline(); app.tableDirty = true; inspector?.render(); table?.refresh();
+  app.invalidateBaseline();
+  if (key === 'name') {
+    app.tableDirty = true;
+    inspector?.render();
+  } else {
+    inspector?.refresh();
+    table?.refresh();
+  }
 };
+app.refreshInspector = () => inspector?.render();
 app.focusBody = body => {
-  sceneContext.focus(new sceneContext.THREE.Vector3(body.x * app.sceneScale, body.z * app.sceneScale, -body.y * app.sceneScale), Math.max(1.2, body.r * body.visualScale * app.sceneScale));
+  app.focusedBodyId = body.id;
+  sceneContext.focus(new sceneContext.THREE.Vector3(body.x * app.sceneScale, body.z * app.sceneScale, -body.y * app.sceneScale), Math.max(.06, body.r * body.renderScale * app.sceneScale));
 };
 app.addBody = () => {
   app.bodyCount++;
@@ -74,27 +85,32 @@ app.addBody = () => {
   if (!app.bodies.length) body = createBodyData('Planet', 5.972e24, 0, 0, 0, 0, 0, 0, app.colorIndex++, 'earth');
   else {
     const reference = app.bodies.reduce((largest, current) => current.m > largest.m ? current : largest);
-    const distance = Math.max(reference.r * 2.5, 12 / app.sceneScale) * (1.2 + .8 * Math.random());
+    const mass = 1e22;
+    const provisionalRadius = radiusFromMass(mass);
+    const distance = (reference.r + provisionalRadius) * (1.2 + .15 * Math.random());
     const angle = Math.random() * Math.PI * 2, inclination = (Math.random() - .5) * .7;
-    const speed = Math.sqrt(G * reference.m / distance);
+    const speed = Math.sqrt(G * (reference.m + mass) / distance);
     const rx = distance * Math.cos(angle), ry = distance * Math.sin(angle) * Math.cos(inclination), rz = distance * Math.sin(angle) * Math.sin(inclination);
     const vx = -speed * Math.sin(angle), vy = speed * Math.cos(angle) * Math.cos(inclination), vz = speed * Math.cos(angle) * Math.sin(inclination);
-    body = createBodyData(`Body ${app.bodyCount}`, 1500, reference.x + rx, reference.y + ry, reference.z + rz, reference.vx + vx, reference.vy + vy, reference.vz + vz, app.colorIndex++, 'moon');
+    body = createBodyData(`Body ${app.bodyCount}`, mass, reference.x + rx, reference.y + ry, reference.z + rz, reference.vx + vx, reference.vy + vy, reference.vz + vz, app.colorIndex++, 'moon');
   }
+  body.renderScale = app.renderScale;
   app.bodies.push(body); visuals.attach(body); app.selectBody(body.id); app.invalidateBaseline(); app.showToast(`Added ${body.name}`);
 };
 app.loadPreset = key => {
   const preset = PRESETS[key];
   app.bodies.forEach(visuals.remove); app.bodies = []; app.colorIndex = 0; app.bodyCount = 0;
+  app.focusedBodyId = null;
   app.sceneScale = 120 / preset.view;
+  app.renderScale = 10 ** (preset.size || 0);
   app.bodies = preset.bodies.map(([name, mass, x, y, z, vx, vy, vz, surface]) => {
     const body = createBodyData(name, mass, x * 1e3, y * 1e3, z * 1e3, vx * 1e3, vy * 1e3, vz * 1e3, app.colorIndex++, surface);
     visuals.attach(body); return body;
   });
   app.bodyCount = app.bodies.length; app.simTime = 0; app.invalidateBaseline();
   controls.setWarpValue(preset.warp); document.getElementById('hmax').value = preset.hmax;
-  app.bodies.forEach(body => { body.visualScale = 10 ** (preset.size || 0); });
-  document.getElementById('size').value = preset.size || 0;
+  app.bodies.forEach(body => { body.renderScale = app.renderScale; });
+  document.getElementById('size').value = 0;
   sceneContext.controls.target.set(0, 0, 0); sceneContext.camera.position.set(0, 145, 215);
   controls.setBaseZoom(sceneContext.camera.position.distanceTo(sceneContext.controls.target));
   controls.setPresetKey(key); app.selectBody(app.bodies[0]?.id ?? null);
@@ -168,6 +184,7 @@ function animate(now) {
     const elapsed = advance(app.bodies, dt * controls.warp, controls.hmax, () => resolveCollisions(
       app.bodies, app.collisionMode, radiusFromMass, (larger, smaller) => {
         visuals.remove(smaller);
+        if (app.focusedBodyId === smaller.id) app.focusedBodyId = larger.id;
         if (app.selectedId === smaller.id) app.selectBody(larger.id);
         app.logMsg(`${smaller.name} merged into ${larger.name}`); app.invalidateBaseline(); app.tableDirty = true;
       }
@@ -175,7 +192,19 @@ function animate(now) {
     app.simTime += elapsed;
   }
   if (app.tableDirty) { table.render(); inspector.render(); app.tableDirty = false; }
-  if (document.getElementById('follow').checked && app.bodies.length) {
+  sceneContext.controls.update();
+  interaction.updateMovement(dt);
+  const focusedBody = app.bodies.find(body => body.id === app.focusedBodyId);
+  if (focusedBody) {
+    const position = new sceneContext.THREE.Vector3(
+      focusedBody.x * app.sceneScale,
+      focusedBody.z * app.sceneScale,
+      -focusedBody.y * app.sceneScale
+    );
+    const cameraOffset = sceneContext.camera.position.clone().sub(sceneContext.controls.target);
+    sceneContext.controls.target.copy(position);
+    sceneContext.camera.position.copy(position).add(cameraOffset);
+  } else if (document.getElementById('follow').checked && app.bodies.length) {
     let total = 0, x = 0, y = 0, z = 0;
     for (const body of app.bodies) { total += body.m; x += body.m * body.x; y += body.m * body.y; z += body.m * body.z; }
     if (total) {
@@ -184,13 +213,12 @@ function animate(now) {
     }
   }
   visuals.update(app.bodies, app.running ? dt : 0, app.sceneScale);
-  interaction.updateMovement(dt);
   if (frame % 6 === 0) app.refreshInputs();
   if (frame % 8 === 0) {
     updateStats(); updateScaleBar(); document.getElementById('hud-time').textContent = `t = ${formatTime(app.simTime)}`;
   }
   frame++;
-  sceneContext.controls.update(); controls.syncZoom(); sceneContext.renderer.render(sceneContext.scene, sceneContext.camera);
+  controls.syncZoom(); sceneContext.renderer.render(sceneContext.scene, sceneContext.camera);
 }
 
 app.loadPreset('sat3d');

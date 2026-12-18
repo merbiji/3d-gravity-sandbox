@@ -1,4 +1,5 @@
 import { PRESETS } from '../physics/constants.js';
+import { massFromRadius } from '../render/bodies.js';
 
 export function bindControls(app, visuals, sceneContext) {
   const preset = document.getElementById('preset');
@@ -8,7 +9,7 @@ export function bindControls(app, visuals, sceneContext) {
   const zoomText = document.getElementById('zoomTxt');
   const sizeInput = document.getElementById('size');
   const sizeText = document.getElementById('sizeTxt');
-  let warp = 3000;
+  let warp = 1;
   let baseZoomDistance = 260;
   let syncingZoom = false;
 
@@ -22,10 +23,11 @@ export function bindControls(app, visuals, sceneContext) {
     setWarp();
   }
   function sliderToDistance(value) {
-    return Math.max(sceneContext.controls.minDistance, Math.min(sceneContext.controls.maxDistance, baseZoomDistance * 10 ** (1 - 2.1 * Number.parseFloat(value) / 100)));
+    const normalized = Number.parseFloat(value);
+    return Math.max(0.01, Math.min(50000, baseZoomDistance * 10 ** ((50 - normalized) / 25)));
   }
   function distanceToSlider(distance) {
-    return Math.max(0, Math.min(100, ((1 - Math.log10(Math.max(distance / baseZoomDistance, 1e-4))) / 2.1) * 100));
+    return Math.max(0, Math.min(100, 50 - 25 * Math.log10(Math.max(distance / baseZoomDistance, 1e-6))));
   }
   function setCameraDistance(distance) {
     const direction = sceneContext.camera.position.clone().sub(sceneContext.controls.target);
@@ -47,11 +49,17 @@ export function bindControls(app, visuals, sceneContext) {
     const body = app.getSelectedBody();
     if (!body) { sizeText.textContent = 'Select a body'; return; }
     body.visualScale = 10 ** Number.parseFloat(sizeInput.value);
+    body.r = body.baseRadius * body.visualScale;
+    body.m = massFromRadius(body.r);
+    app.invalidateBaseline();
+    app.tableDirty = true;
+    app.refreshInspector?.();
     sizeText.textContent = `×${body.visualScale < 10 ? body.visualScale.toFixed(1) : Math.round(body.visualScale)}`;
   }
   function selectScale(body) {
     if (!body) { sizeText.textContent = 'Select a body'; return; }
-    sizeInput.value = Math.log10(body.visualScale); setSelectedScale();
+    sizeInput.value = Math.log10(body.visualScale);
+    sizeText.textContent = `×${body.visualScale < 10 ? body.visualScale.toFixed(1) : Math.round(body.visualScale)}`;
   }
 
   document.getElementById('slowDownBtn').addEventListener('click', () => changeWarp(-1));
@@ -64,6 +72,7 @@ export function bindControls(app, visuals, sceneContext) {
   document.getElementById('zoomOutBtn').addEventListener('click', () => { zoomInput.value = Math.max(0, Number(zoomInput.value) - 6); zoomInput.dispatchEvent(new Event('input')); });
   sizeInput.addEventListener('input', setSelectedScale);
   document.getElementById('collide').addEventListener('change', event => { app.collisionMode = event.target.value; });
+  document.getElementById('showTrajectories').addEventListener('change', event => { visuals.setTrailsVisible(event.target.checked); });
   document.getElementById('showGrid').addEventListener('change', event => { sceneContext.grid.visible = event.target.checked; });
   document.getElementById('showAxes').addEventListener('change', event => { sceneContext.axes.visible = event.target.checked; });
   preset.addEventListener('change', () => app.loadPreset(preset.value));

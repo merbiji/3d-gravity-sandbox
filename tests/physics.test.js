@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advance, diagnostics3D } from '../src/physics/integrator.js';
 import { mergeCollisions } from '../src/physics/collisions.js';
+import { G, PRESETS } from '../src/physics/constants.js';
 
 describe('extracted physics modules', () => {
   it('integrates free motion in SI units', () => {
@@ -25,5 +26,13 @@ describe('extracted physics modules', () => {
     expect(bodies[0].vx).toBe(2);
     expect(removed).toEqual(['b']);
     expect(diagnostics3D(bodies).p).toBe(6);
+  });
+
+  it('starts the satellite preset at circular orbital speed', () => {
+    const [earth, satellite] = PRESETS.sat3d.bodies;
+    const orbitalRadius = satellite[2] * 1e3;
+    const circularSpeed = Math.sqrt(G * earth[1] / orbitalRadius);
+    const satelliteSpeed = Math.hypot(satellite[5], satellite[6], satellite[7]) * 1e3;
+    expect(satelliteSpeed).toBeCloseTo(circularSpeed, 1);
   });
 });

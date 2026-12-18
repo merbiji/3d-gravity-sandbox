@@ -4,11 +4,13 @@ import { DENSITY, PALETTE, TRAIL_MAX } from '../physics/constants.js';
 
 export const radiusFromMass = mass => Math.cbrt((3 * mass) / (4 * Math.PI * DENSITY));
 export const massFromRadius = radius => (4 / 3) * Math.PI * radius ** 3 * DENSITY;
+const MIN_VISIBLE_RADIUS = 0.06;
 
 export function createBodyData(name, mass, x, y, z, vx, vy, vz, colorIndex, surfaceType = null) {
+  const radius = radiusFromMass(mass);
   return {
     id: crypto.randomUUID?.() ?? Math.random().toString(36).slice(2), name, m: mass, x, y, z, vx, vy, vz,
-    r: radiusFromMass(mass), visualScale: 1, color: PALETTE[colorIndex % PALETTE.length], trail: [],
+    r: radius, baseRadius: radius, visualScale: 1, renderScale: 1, color: PALETTE[colorIndex % PALETTE.length], trail: [],
     grabbed: false, surfaceType, meshGroup: null, trailLine: null, spinRate: 0.35 + Math.random() * 0.4
   };
 }
@@ -48,6 +50,7 @@ export function createBodyRenderer(context, notify = () => {}) {
   const sphere = new T.SphereGeometry(1, 36, 24);
   const loader = new GLTFLoader();
   const textureLoader = new T.TextureLoader();
+  let trailsVisible = true;
   textureLoader.setCrossOrigin('anonymous');
 
   function buildMesh(body, type = body.surfaceType) {
@@ -69,15 +72,13 @@ export function createBodyRenderer(context, notify = () => {}) {
     group.add(buildMesh(body));
     const halo = new T.Mesh(new T.SphereGeometry(1.18, 24, 16), new T.MeshBasicMaterial({ color: 0x5aa9ff, wireframe: true, transparent: true, opacity: 0 }));
     halo.name = 'hoverHalo'; group.add(halo);
-    const ringGeometry = new T.RingGeometry(1.32, 1.48, 48); ringGeometry.rotateX(-Math.PI / 2);
-    const ring = new T.Mesh(ringGeometry, new T.MeshBasicMaterial({ color: 0xf2c94c, side: T.DoubleSide, transparent: true, opacity: .9 }));
-    ring.name = 'selectionReticle'; ring.visible = false; group.add(ring);
     scene.add(group); body.meshGroup = group;
     const geometry = new T.BufferGeometry();
     geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(TRAIL_MAX * 3), 3));
     geometry.setDrawRange(0, 0);
     const line = new T.Line(geometry, new T.LineBasicMaterial({ color: body.color, transparent: true, opacity: .65 }));
-    line.frustumCulled = false; scene.add(line); body.trailLine = line;
+    line.userData.isBodyTrail = true;
+    line.frustumCulled = false; line.visible = trailsVisible; scene.add(line); body.trailLine = line;
   }
   function remove(body) {
     if (body.meshGroup) scene.remove(body.meshGroup);
@@ -110,16 +111,20 @@ export function createBodyRenderer(context, notify = () => {}) {
     if (kind === 'model') loader.load(url, gltf => { applyModel(body, gltf.scene); notify(`Loaded 3D model onto "${body.name}"`); }, undefined, onError);
     else textureLoader.load(url, texture => { applyTexture(body, texture); notify(`Applied texture to "${body.name}"`); }, undefined, onError);
   }
+  function setTrailsVisible(visible) {
+    trailsVisible = visible;
+    scene.traverse(object => {
+      if (object.userData.isBodyTrail) object.visible = visible;
+    });
+  }
   function update(bodies, dt, sceneScale) {
     let hasSun = false;
     for (const body of bodies) {
       if (!body.meshGroup) continue;
       body.meshGroup.position.set(body.x * sceneScale, body.z * sceneScale, -body.y * sceneScale);
-      body.meshGroup.scale.setScalar(Math.max(1.2, body.r * body.visualScale * sceneScale));
+      body.meshGroup.scale.setScalar(Math.max(MIN_VISIBLE_RADIUS, body.r * body.renderScale * sceneScale));
       const model = body.meshGroup.getObjectByName('planetModel');
       if (model && dt > 0) model.rotation.y += body.spinRate * dt;
-      const reticle = body.meshGroup.getObjectByName('selectionReticle');
-      if (reticle?.visible) reticle.rotation.z += .8 * dt;
       if (body.surfaceType === 'sun' && !hasSun) { context.sunLight.position.copy(body.meshGroup.position); hasSun = true; }
       if (body.trailLine) {
         const attr = body.trailLine.geometry.attributes.position;
@@ -129,5 +134,5 @@ export function createBodyRenderer(context, notify = () => {}) {
     }
     context.sunLight.intensity = hasSun ? 3.2 : 0;
   }
-  return { attach, remove, setSurface, applyTexture, applyModel, loadAsset, update };
+  return { attach, remove, setSurface, applyTexture, applyModel, loadAsset, setTrailsVisible, update };
 }

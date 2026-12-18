@@ -58,6 +58,8 @@ export function mergeCollisions(bodies, radiusFromMass, onMerge = () => {}) {
         for (const axis of ['x', 'y', 'z', 'vx', 'vy', 'vz']) larger[axis] = (a[axis] * a.m + b[axis] * b.m) / total;
         larger.m = total;
         larger.r = radiusFromMass(total);
+        larger.baseRadius = larger.r;
+        larger.visualScale = 1;
         bodies.splice(bodies.indexOf(smaller), 1);
         onMerge(larger, smaller);
         merged = found = true;

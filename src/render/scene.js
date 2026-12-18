@@ -14,8 +14,8 @@ export function createScene(canvas, wrap) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
-  controls.minDistance = 0.5;
-  controls.maxDistance = 15000;
+  controls.minDistance = 0.01;
+  controls.maxDistance = 50000;
 
   scene.add(new THREE.AmbientLight(0x4c5d7a, 1.35));
   const directional = new THREE.DirectionalLight(0xffffff, 2.2);
